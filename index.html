@@ -321,17 +321,17 @@
             </div>
 
             <div class="p-5 sm:p-6 overflow-y-auto space-y-5">
-                <!-- Caja de Acceso PIN 1311 para Administración -->
+                <!-- Caja de Acceso para Administración -->
                 <div id="adminPinBox" class="hidden bg-charcoal-900 text-white rounded-2xl p-4 border border-gold-500/40">
                     <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
                         <div class="text-xs">
                             <p class="font-bold text-gold-400 flex items-center gap-1.5">
                                 <i class="ph-fill ph-shield-check"></i> Acceso Exclusivo Administración
                             </p>
-                            <p class="text-cream-200/70 text-[11px] mt-0.5">Ingresa el código de seguridad de 4 dígitos para ver y gestionar todas las citas.</p>
+                            <p class="text-cream-200/70 text-[11px] mt-0.5">Ingresa tu clave de acceso.</p>
                         </div>
                         <div class="flex items-center gap-2 w-full sm:w-auto">
-                            <input type="password" id="adminPinInput" maxlength="4" inputmode="numeric" placeholder="PIN (4 dígitos)" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyAdminPin();}" class="w-full sm:w-32 px-3.5 py-2 rounded-xl bg-white/10 border border-gold-400/40 text-white placeholder-white/40 text-center font-mono text-sm tracking-widest outline-none focus:border-gold-400">
+                            <input type="password" id="adminPinInput" inputmode="numeric" placeholder="Clave" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyAdminPin();}" class="w-full sm:w-32 px-3.5 py-2 rounded-xl bg-white/10 border border-gold-400/40 text-white placeholder-white/40 text-center font-mono text-sm tracking-widest outline-none focus:border-gold-400">
                             <button type="button" onclick="verifyAdminPin()" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-charcoal-900 font-bold text-xs transition-colors cursor-pointer shrink-0">
                                 Entrar
                             </button>
