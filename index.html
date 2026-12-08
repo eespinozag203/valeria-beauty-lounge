@@ -325,21 +325,22 @@
             <div class="p-5 sm:p-6 overflow-y-auto space-y-5">
                 <!-- Caja de Acceso para Administración -->
                 <div id="adminPinBox" class="hidden bg-charcoal-900 text-white rounded-2xl p-4 border border-gold-500/40">
-                    <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div class="flex flex-col gap-3">
                         <div class="text-xs">
                             <p class="font-bold text-gold-400 flex items-center gap-1.5">
                                 <i class="ph-fill ph-shield-check"></i> Acceso Exclusivo Administración
                             </p>
-                            <p class="text-cream-200/70 text-[11px] mt-0.5">Ingresa tu clave de acceso.</p>
+                            <p class="text-cream-200/70 text-[11px] mt-0.5">Inicia sesión con tu cuenta autorizada del salón.</p>
                         </div>
-                        <div class="flex items-center gap-2 w-full sm:w-auto">
-                            <input type="password" id="adminPinInput" inputmode="numeric" placeholder="Clave" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyAdminPin();}" class="w-full sm:w-32 px-3.5 py-2 rounded-xl bg-white/10 border border-gold-400/40 text-white placeholder-white/40 text-center font-mono text-sm tracking-widest outline-none focus:border-gold-400">
-                            <button type="button" onclick="verifyAdminPin()" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-charcoal-900 font-bold text-xs transition-colors cursor-pointer shrink-0">
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <input type="email" id="adminEmailInput" placeholder="Correo de administradora" autocomplete="username" class="sm:col-span-5 px-3.5 py-2 rounded-xl bg-white/10 border border-gold-400/40 text-white placeholder-white/40 text-xs outline-none focus:border-gold-400">
+                            <input type="password" id="adminPinInput" placeholder="Contraseña" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyAdminPin();}" class="sm:col-span-4 px-3.5 py-2 rounded-xl bg-white/10 border border-gold-400/40 text-white placeholder-white/40 text-xs outline-none focus:border-gold-400">
+                            <button type="button" id="adminLoginSubmitBtn" onclick="verifyAdminPin()" class="sm:col-span-3 px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-charcoal-900 font-bold text-xs transition-colors cursor-pointer">
                                 Entrar
                             </button>
                         </div>
                     </div>
-                    <p id="adminPinError" class="hidden text-red-400 text-[11px] mt-2 font-semibold">Código incorrecto. Intenta nuevamente.</p>
+                    <p id="adminPinError" class="hidden text-red-400 text-[11px] mt-2 font-semibold">Credenciales incorrectas o cuenta no autorizada.</p>
                 </div>
 
                 <!-- Sección para clientas: desbloquear y editar cita propia -->
@@ -421,13 +422,12 @@
     <!-- Script Principal de Lógica e Interactividad con Sincronización en la Nube -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // =========================================================================
         // 1. CONFIGURACIÓN INICIAL Y REGLA DE APERTURA (5 DE DICIEMBRE DE 2026)
         // =========================================================================
-        const ADMIN_PIN_CODE = '1311';
         const OPENING_YEAR = 2026;
         const OPENING_MONTH = 11; // Diciembre
         const OPENING_DAY = 5;
@@ -510,192 +510,166 @@
         };
 
         // =========================================================================
-        // 2. CONEXIÓN CON FIREBASE FIRESTORE (EN VIVO + COMPATIBILIDAD RESERVAS)
+        // 2. CONEXIÓN Y SINCRONIZACIÓN EN TIEMPO REAL CON FIREBASE FIRESTORE
         // =========================================================================
         const EXTERNAL_FIREBASE_CONFIG = {
             apiKey: "AIzaSyAvKA0uUUCodh43NUhLSG1cW2D147i_u5I",
             authDomain: "valeria-beauty-lounge.firebaseapp.com",
             projectId: "valeria-beauty-lounge",
             storageBucket: "valeria-beauty-lounge.firebasestorage.app",
-            messagingSenderId: "167395263568",
-            appId: "1:167395263568:web:caf4ec6611ec69b826fd55",
-            measurementId: "G-CH9958QKQT"
+            messagingSenderId: "469170875049",
+            appId: "1:469170875049:web:8836776c80200b31c1fd81"
         };
 
-        const LOCAL_FALLBACK_KEY = 'valeria_beauty_lounge_bookings_v1';
         let db = null;
         let auth = null;
+        let isCloudReady = false;
         let bookingsCollectionRef = null;
         let legacyReservasRef = null;
-        let isCloudReady = false;
-        let modernCloudBookings = [];
-        let legacyCloudBookings = [];
+        let modernBookingsCache = [];
+        let legacyBookingsCache = [];
 
         function getActiveFirebaseConfig() {
             if (typeof __firebase_config !== 'undefined' && __firebase_config) {
                 try {
-                    const parsed = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
-                    if (parsed && parsed.apiKey && parsed.projectId) {
-                        return { config: parsed, isSandbox: true };
-                    }
+                    return JSON.parse(__firebase_config);
                 } catch (e) {
-                    console.warn('Error leyendo __firebase_config:', e);
+                    console.warn('No se pudo parsear __firebase_config, usando configuración externa.');
                 }
             }
-            if (EXTERNAL_FIREBASE_CONFIG.apiKey && EXTERNAL_FIREBASE_CONFIG.projectId) {
-                return { config: EXTERNAL_FIREBASE_CONFIG, isSandbox: false };
-            }
-            return null;
+            return EXTERNAL_FIREBASE_CONFIG;
         }
 
-        function setSyncBadge(mode) {
+        function getAppIdentifier() {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config && typeof __app_id !== 'undefined' && __app_id) {
+                return __app_id.replace(/[^a-zA-Z0-9_-]/g, '_');
+            }
+            return 'valeria-beauty-lounge';
+        }
+
+        function setSyncBadge(status) {
             const badge = document.getElementById('cloudSyncBadge');
             if (!badge) return;
-            if (mode === 'cloud') {
+            if (status === 'connected') {
                 badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
                 badge.innerHTML = '<i class="ph-fill ph-cloud-check"></i> Sincronizado en vivo';
-            } else {
+            } else if (status === 'local') {
                 badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
-                badge.innerHTML = '<i class="ph-fill ph-device-mobile"></i> Modo local activo';
+                badge.innerHTML = '<i class="ph-fill ph-device-mobile"></i> Modo local';
+            } else {
+                badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-cream-200 text-charcoal-800';
+                badge.innerHTML = '<i class="ph-bold ph-spinner animate-spin"></i> Conectando...';
             }
         }
 
         function loadLocalFallbackBookings() {
             try {
-                const raw = localStorage.getItem(LOCAL_FALLBACK_KEY);
+                const raw = localStorage.getItem('valeria_beauty_bookings_v1');
                 state.bookings = raw ? JSON.parse(raw) : [];
             } catch (e) {
                 state.bookings = [];
             }
             updateBookingsBadge();
             renderTimeSlots();
+            renderBookingsList();
         }
 
         function saveLocalFallbackBookings() {
             try {
-                localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(state.bookings));
+                localStorage.setItem('valeria_beauty_bookings_v1', JSON.stringify(state.bookings));
             } catch (e) {
-                console.warn('Error guardando respaldo local:', e);
+                console.warn('No se pudo guardar respaldo local:', e);
             }
         }
 
-        function mergeAndRefreshBookings() {
-            const combined = [...modernCloudBookings];
-            legacyCloudBookings.forEach(leg => {
-                const alreadyMigrated = combined.some(m =>
-                    m.serviceId === leg.serviceId &&
-                    m.date === leg.date &&
-                    m.time === leg.time &&
-                    m.clientPhone === leg.clientPhone
-                );
-                if (!alreadyMigrated) {
-                    combined.push(leg);
+        function mergeAndRefreshAllBookings() {
+            const mapById = new Map();
+            modernBookingsCache.forEach(item => mapById.set(item.docId, item));
+            legacyBookingsCache.forEach(item => {
+                if (!mapById.has(item.docId)) {
+                    mapById.set(item.docId, item);
                 }
             });
-            state.bookings = combined;
+            state.bookings = Array.from(mapById.values());
             updateBookingsBadge();
             renderTimeSlots();
-
-            const modal = document.getElementById('bookingsModal');
-            if (modal && !modal.classList.contains('hidden')) {
-                renderBookingsList();
-            }
-        }
-
-        function mapServiceNameToId(serviceName) {
-            if (!serviceName) return SERVICES[0].id;
-            const lower = serviceName.toLowerCase();
-            const exact = SERVICES.find(s => s.name.toLowerCase() === lower);
-            if (exact) return exact.id;
-            if (lower.includes('manicure')) return 'manicure';
-            if (lower.includes('pedicure')) return 'pedicure';
-            if (lower.includes('corte')) return 'corte';
-            if (lower.includes('color') || lower.includes('balayage')) return 'color';
-            if (lower.includes('keratina') || lower.includes('alisado')) return 'keratina';
-            if (lower.includes('vip')) return 'vip';
-            return SERVICES[0].id;
+            renderBookingsList();
         }
 
         async function initCloudSync() {
-            const activeFb = getActiveFirebaseConfig();
-            if (!activeFb) {
+            setSyncBadge('connecting');
+            const config = getActiveFirebaseConfig();
+
+            if (!config || !config.apiKey) {
                 setSyncBadge('local');
                 loadLocalFallbackBookings();
                 return;
             }
 
             try {
-                const app = initializeApp(activeFb.config);
+                const app = initializeApp(config);
                 auth = getAuth(app);
                 db = getFirestore(app);
 
-                if (activeFb.isSandbox && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
+                } else if (!auth.currentUser) {
                     await signInAnonymously(auth);
                 }
 
-                const rawAppId = activeFb.isSandbox && typeof __app_id !== 'undefined'
-                    ? __app_id
-                    : 'valeria-beauty-lounge';
-                const safeAppId = rawAppId.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-                bookingsCollectionRef = collection(db, 'artifacts', safeAppId, 'public', 'data', 'bookings');
+                const appId = getAppIdentifier();
+                bookingsCollectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'bookings');
                 legacyReservasRef = collection(db, 'RESERVAS');
 
                 onSnapshot(bookingsCollectionRef, (snapshot) => {
                     isCloudReady = true;
-                    setSyncBadge('cloud');
-
-                    const cloudList = [];
+                    setSyncBadge('connected');
+                    const list = [];
                     snapshot.forEach((docSnap) => {
-                        cloudList.push({ docId: docSnap.id, isLegacy: false, ...docSnap.data() });
+                        list.push({ docId: docSnap.id, isLegacy: false, ...docSnap.data() });
                     });
-                    modernCloudBookings = cloudList;
-                    mergeAndRefreshBookings();
+                    modernBookingsCache = list;
+                    mergeAndRefreshAllBookings();
                 }, (error) => {
-                    console.warn('Usando respaldo local temporalmente:', error.message || error);
-                    isCloudReady = false;
+                    console.warn('Error en listener principal de Firestore:', error.message);
                     setSyncBadge('local');
                     loadLocalFallbackBookings();
                 });
 
-                // Lectura compatible de citas previas guardadas en la colección RESERVAS
                 onSnapshot(legacyReservasRef, (snapshot) => {
                     const legacyList = [];
                     snapshot.forEach((docSnap) => {
                         const d = docSnap.data();
-                        const srvName = d.serviceName || d.service || 'Servicio General';
-                        const srvId = d.serviceId || mapServiceNameToId(srvName);
-                        const isAttended = d.status === 'attended' || d.status === 'Atendida';
-                        const parts = (d.date || '').split('-').map(Number);
-                        const readable = (parts.length === 3)
-                            ? formatDateReadable(new Date(parts[0], parts[1] - 1, parts[2]))
-                            : (d.date || '');
-
+                        const matchedService = SERVICES.find(s => s.name === d.service || s.id === d.serviceId) || SERVICES[0];
+                        let readableDate = d.dateReadable || d.date || '';
+                        if (!d.dateReadable && d.date && d.date.includes('-')) {
+                            const p = d.date.split('-').map(Number);
+                            if (p.length === 3) {
+                                readableDate = formatDateReadable(new Date(p[0], p[1] - 1, p[2]));
+                            }
+                        }
                         legacyList.push({
                             docId: docSnap.id,
                             isLegacy: true,
-                            code: d.code || `ANT-${docSnap.id.slice(0, 4).toUpperCase()}`,
-                            serviceId: srvId,
-                            serviceName: srvName,
-                            date: d.date || '',
-                            dateReadable: d.dateReadable || readable,
-                            time: d.time || '',
+                            code: d.code || ('LEG-' + docSnap.id.slice(0, 4).toUpperCase()),
+                            serviceId: d.serviceId || matchedService.id,
+                            serviceName: d.serviceName || d.service || matchedService.name,
+                            date: d.date || '2026-12-05',
+                            dateReadable: readableDate,
+                            time: d.time || '10:00 AM',
                             clientName: d.clientName || 'Clienta',
                             clientPhone: d.clientPhone || '',
                             notes: d.notes || '',
-                            status: isAttended ? 'attended' : 'pending'
+                            status: d.status === 'attended' ? 'attended' : 'pending'
                         });
                     });
-                    legacyCloudBookings = legacyList;
-                    mergeAndRefreshBookings();
-                }, (err) => {
-                    console.warn('Colección previa RESERVAS no accesible o vacía:', err.message || err);
+                    legacyBookingsCache = legacyList;
+                    mergeAndRefreshAllBookings();
+                }, () => {
+                    // Si la colección antigua RESERVAS no existe o no tiene permisos, continuar normalmente
                 });
             } catch (err) {
-                console.warn('Fallo al inicializar Firebase, activando modo local:', err.message || err);
-                isCloudReady = false;
+                console.warn('Iniciando en modo local:', err.message);
                 setSyncBadge('local');
                 loadLocalFallbackBookings();
             }
@@ -715,20 +689,20 @@
             const dayName = DAY_NAMES[dateObj.getDay()];
             const dayNum = dateObj.getDate();
             const monthName = MONTH_NAMES[dateObj.getMonth()];
-            const year = dateObj.getFullYear();
-            return `${dayName}, ${dayNum} de ${monthName} ${year}`;
+            const yearNum = dateObj.getFullYear();
+            return `${dayName}, ${dayNum} de ${monthName} ${yearNum}`;
         }
 
         function isDateSelectable(dateObj) {
-            const normalized = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
-            if (normalized < OPENING_DATE) return false;
-            if (normalized.getDay() === 1) return false; // Lunes cerrado
+            const cleanDate = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
+            if (cleanDate < OPENING_DATE) return false;
+            if (cleanDate.getDay() === 1) return false; // Lunes cerrado
             return true;
         }
 
         function buildSlotDocId(serviceId, dateISO, timeStr) {
             const cleanTime = timeStr.replace(/[^a-zA-Z0-9]/g, '');
-            return `${serviceId}__${dateISO}__${cleanTime}`;
+            return `${serviceId}_${dateISO}_${cleanTime}`;
         }
 
         function isSlotBooked(serviceId, dateISO, timeStr, excludeDocId = null) {
@@ -741,209 +715,222 @@
             );
         }
 
-        function normalizePhone(phone) {
-            return String(phone || '').replace(/\D/g, '');
+        function normalizePhone(phoneStr) {
+            return String(phoneStr || '').replace(/\D/g, '');
         }
 
         function generateBookingCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = 'LUM-';
-            for (let i = 0; i < 4; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            const randomNum = Math.floor(1000 + Math.random() * 9000);
+            return `LUM-${randomNum}`;
+        }
+
+        function updateBookingsBadge() {
+            const badge = document.getElementById('bookingsCountBadge');
+            if (badge) {
+                const pendingCount = state.bookings.filter(b => b.status !== 'attended').length;
+                badge.textContent = pendingCount;
             }
-            return code;
         }
 
         window.copyBookingPageLink = function () {
-            const officialUrl = 'https://eespinozag203.github.io/valeria-beauty-lounge/';
-            const tempInput = document.createElement('input');
-            tempInput.value = officialUrl;
-            document.body.appendChild(tempInput);
-            tempInput.select();
-            document.execCommand('copy');
-            document.body.removeChild(tempInput);
-
-            const label = document.getElementById('shareLinkBtnText');
-            if (label) {
-                label.textContent = '¡Enlace copiado!';
-                setTimeout(() => { label.textContent = 'Compartir Link'; }, 2200);
+            const url = 'https://eespinozag203.github.io/valeria-beauty-lounge/';
+            const btnText = document.getElementById('shareLinkBtnText');
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                if (btnText) {
+                    btnText.textContent = '¡Enlace copiado!';
+                    setTimeout(() => { btnText.textContent = 'Compartir Link'; }, 2200);
+                }
+            } catch (e) {
+                console.warn('No se pudo copiar el enlace:', e);
             }
+            document.body.removeChild(ta);
         };
 
         // =========================================================================
-        // 4. RENDERIZADO DE SERVICIOS, CALENDARIO Y HORARIOS
+        // 4. RENDERIZADO DE SERVICIOS, CALENDARIO, HORARIOS Y RESUMEN
         // =========================================================================
         function renderServices() {
             const container = document.getElementById('servicesContainer');
             if (!container) return;
-            container.innerHTML = '';
 
-            SERVICES.forEach(service => {
-                const isSelected = state.selectedService.id === service.id;
-                const card = document.createElement('button');
-                card.type = 'button';
-                card.className = isSelected
-                    ? 'text-left p-4 rounded-2xl bg-charcoal-900 text-white border-2 border-gold-400 ring-2 ring-gold-400/30 shadow-lg transition-all cursor-pointer flex flex-col justify-between gap-3'
-                    : 'text-left p-4 rounded-2xl bg-charcoal-900/95 hover:bg-charcoal-900 text-white border border-charcoal-800 hover:border-gold-500/50 transition-all cursor-pointer flex flex-col justify-between gap-3';
-
-                card.innerHTML = `
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <div class="w-10 h-10 rounded-xl ${isSelected ? 'bg-gold-500 text-charcoal-900' : 'bg-white/10 text-gold-400'} flex items-center justify-center text-xl shrink-0">
-                            <i class="ph-fill ${service.icon}"></i>
+            container.innerHTML = SERVICES.map(srv => {
+                const isSelected = state.selectedService.id === srv.id;
+                return `
+                    <button type="button" onclick="selectService('${srv.id}')"
+                        class="text-left p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                            isSelected
+                                ? 'bg-charcoal-900 text-white border-gold-500 shadow-lg shadow-charcoal-900/15 ring-2 ring-gold-500/30'
+                                : 'bg-charcoal-900/95 hover:bg-charcoal-800 text-white border-charcoal-800'
+                        }">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="w-9 h-9 rounded-xl bg-gold-500 text-charcoal-900 flex items-center justify-center text-lg shrink-0">
+                                <i class="ph-fill ${srv.icon}"></i>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40">Seleccionado</span>' : ''}
+                                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-cream-200">${srv.duration}</span>
+                            </div>
                         </div>
-                        <div class="flex items-center gap-1.5">
-                            ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-400 border border-gold-400/40">Seleccionado</span>' : ''}
-                            <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-cream-200">${service.duration}</span>
+                        <div>
+                            <h3 class="font-bold text-sm sm:text-base text-white">${srv.name}</h3>
+                            <p class="text-xs text-cream-200/70 mt-1 leading-relaxed">${srv.desc}</p>
                         </div>
-                    </div>
-                    <div>
-                        <h3 class="font-bold text-sm sm:text-base text-white">${service.name}</h3>
-                        <p class="text-xs text-cream-200/70 mt-1 line-clamp-2">${service.desc}</p>
-                    </div>
+                    </button>
                 `;
-
-                card.addEventListener('click', () => {
-                    state.selectedService = service;
-                    renderServices();
-                    renderTimeSlots();
-                    updateSummaryPanel();
-                });
-
-                container.appendChild(card);
-            });
+            }).join('');
         }
 
+        window.selectService = function (serviceId) {
+            const found = SERVICES.find(s => s.id === serviceId);
+            if (!found) return;
+            state.selectedService = found;
+            renderServices();
+            renderTimeSlots();
+            updateSummaryPanel();
+        };
+
         function renderCalendar() {
-            const label = document.getElementById('calendarMonthLabel');
+            const monthLabel = document.getElementById('calendarMonthLabel');
             const grid = document.getElementById('calendarDaysGrid');
             const prevBtn = document.getElementById('prevMonthBtn');
-            if (!label || !grid) return;
+            if (!monthLabel || !grid) return;
 
-            label.textContent = `${MONTH_NAMES[state.viewMonth]} ${state.viewYear}`;
+            monthLabel.textContent = `${MONTH_NAMES[state.viewMonth]} ${state.viewYear}`;
 
-            const isMinMonth = (state.viewYear === OPENING_YEAR && state.viewMonth === OPENING_MONTH);
             if (prevBtn) {
+                const isMinMonth = (state.viewYear === OPENING_YEAR && state.viewMonth === OPENING_MONTH);
                 prevBtn.disabled = isMinMonth;
                 prevBtn.classList.toggle('opacity-40', isMinMonth);
                 prevBtn.classList.toggle('cursor-not-allowed', isMinMonth);
             }
 
-            grid.innerHTML = '';
-
             const firstDayOfMonth = new Date(state.viewYear, state.viewMonth, 1).getDay();
             const daysInMonth = new Date(state.viewYear, state.viewMonth + 1, 0).getDate();
-
-            for (let i = 0; i < firstDayOfMonth; i++) {
-                const emptyCell = document.createElement('div');
-                emptyCell.className = 'h-10 sm:h-11';
-                grid.appendChild(emptyCell);
-            }
-
             const selectedISO = formatDateISO(state.selectedDate);
 
-            for (let day = 1; day <= daysInMonth; day++) {
-                const currentDate = new Date(state.viewYear, state.viewMonth, day);
-                const currentISO = formatDateISO(currentDate);
-                const selectable = isDateSelectable(currentDate);
-                const isSelected = (currentISO === selectedISO);
-                const isMonday = (currentDate.getDay() === 1);
+            let html = '';
+            for (let i = 0; i < firstDayOfMonth; i++) {
+                html += `<div></div>`;
+            }
 
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.textContent = day;
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateObj = new Date(state.viewYear, state.viewMonth, day);
+                const dateISO = formatDateISO(dateObj);
+                const selectable = isDateSelectable(dateObj);
+                const isSelected = dateISO === selectedISO;
+                const isMonday = dateObj.getDay() === 1;
 
                 if (!selectable) {
-                    btn.disabled = true;
-                    btn.title = isMonday ? 'Cerrado los Lunes' : 'Disponible desde el 5 de Diciembre 2026';
-                    btn.className = `h-10 sm:h-11 rounded-xl text-xs font-medium flex items-center justify-center ${
-                        isMonday ? 'bg-red-50/60 text-red-300 line-through' : 'text-charcoal-800/25'
-                    } cursor-not-allowed`;
-                } else if (isSelected) {
-                    btn.className = 'h-10 sm:h-11 rounded-xl bg-charcoal-900 text-gold-400 font-bold text-xs shadow-md ring-2 ring-gold-500/40 flex items-center justify-center cursor-pointer transition-all';
+                    html += `
+                        <button type="button" disabled title="${isMonday ? 'Lunes cerrado' : 'Disponible desde el 5 de Dic 2026'}"
+                            class="h-10 sm:h-11 rounded-xl text-xs font-medium flex flex-col items-center justify-center border border-transparent ${
+                                isMonday ? 'bg-red-50/60 text-red-300 line-through' : 'bg-cream-100/50 text-charcoal-800/30'
+                            } cursor-not-allowed">
+                            <span>${day}</span>
+                        </button>
+                    `;
                 } else {
-                    btn.className = 'h-10 sm:h-11 rounded-xl bg-cream-50 hover:bg-gold-500/15 text-charcoal-900 font-semibold text-xs border border-cream-200 hover:border-gold-500 flex items-center justify-center cursor-pointer transition-all';
-                    btn.addEventListener('click', () => {
-                        state.selectedDate = currentDate;
-                        renderCalendar();
-                        renderTimeSlots();
-                        updateSummaryPanel();
-                    });
+                    html += `
+                        <button type="button" onclick="selectDate('${dateISO}')"
+                            class="h-10 sm:h-11 rounded-xl text-xs font-bold flex flex-col items-center justify-center border transition-all cursor-pointer ${
+                                isSelected
+                                    ? 'bg-charcoal-900 text-gold-400 border-gold-500 shadow-md scale-[1.03]'
+                                    : 'bg-cream-50 hover:bg-gold-500/15 text-charcoal-900 border-cream-200 hover:border-gold-500'
+                            }">
+                            <span>${day}</span>
+                        </button>
+                    `;
                 }
-
-                grid.appendChild(btn);
             }
+
+            grid.innerHTML = html;
         }
+
+        window.selectDate = function (dateISO) {
+            const parts = dateISO.split('-').map(Number);
+            const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
+            if (!isDateSelectable(dateObj)) return;
+            state.selectedDate = dateObj;
+            renderCalendar();
+            renderTimeSlots();
+            updateSummaryPanel();
+        };
 
         function renderTimeSlots() {
-            const container = document.getElementById('timeSlotsGrid');
-            const serviceLabel = document.getElementById('timeSlotServiceLabel');
-            if (!container) return;
+            const grid = document.getElementById('timeSlotsGrid');
+            const label = document.getElementById('timeSlotServiceLabel');
+            if (!grid) return;
 
             const dateISO = formatDateISO(state.selectedDate);
-            if (serviceLabel) {
-                serviceLabel.textContent = `Agenda de ${state.selectedService.name}`;
+            if (label) {
+                label.textContent = `Horarios para ${state.selectedService.name}`;
             }
 
-            container.innerHTML = '';
-
-            if (state.selectedTime && isSlotBooked(state.selectedService.id, dateISO, state.selectedTime)) {
+            // Si la hora seleccionada actual está ocupada en este servicio/fecha, elegir la primera libre
+            if (isSlotBooked(state.selectedService.id, dateISO, state.selectedTime)) {
                 const firstFree = TIME_SLOTS.find(t => !isSlotBooked(state.selectedService.id, dateISO, t));
-                state.selectedTime = firstFree || null;
-                updateSummaryPanel();
+                state.selectedTime = firstFree || '';
             }
 
-            TIME_SLOTS.forEach(time => {
-                const occupied = isSlotBooked(state.selectedService.id, dateISO, time);
-                const isSelected = (!occupied && state.selectedTime === time);
+            grid.innerHTML = TIME_SLOTS.map(slot => {
+                const booked = isSlotBooked(state.selectedService.id, dateISO, slot);
+                const isSelected = !booked && state.selectedTime === slot;
 
-                const btn = document.createElement('button');
-                btn.type = 'button';
-
-                if (occupied) {
-                    btn.disabled = true;
-                    btn.className = 'py-2.5 px-2 rounded-xl bg-red-50 border border-red-200 text-red-400 text-xs font-semibold flex flex-col items-center justify-center cursor-not-allowed';
-                    btn.innerHTML = `<span>${time}</span><span class="text-[9px] uppercase tracking-wider font-bold">Ocupado</span>`;
-                } else if (isSelected) {
-                    btn.className = 'py-2.5 px-2 rounded-xl bg-charcoal-900 text-gold-400 border border-gold-500 text-xs font-bold shadow-md flex flex-col items-center justify-center cursor-pointer transition-all';
-                    btn.innerHTML = `<span>${time}</span><span class="text-[9px] uppercase tracking-wider text-white/80">Elegido</span>`;
-                } else {
-                    btn.className = 'py-2.5 px-2 rounded-xl bg-cream-50 hover:bg-gold-500/15 text-charcoal-900 border border-cream-200 hover:border-gold-500 text-xs font-semibold flex flex-col items-center justify-center cursor-pointer transition-all';
-                    btn.innerHTML = `<span>${time}</span><span class="text-[9px] uppercase tracking-wider text-emerald-600 font-bold">Libre</span>`;
-                    btn.addEventListener('click', () => {
-                        state.selectedTime = time;
-                        renderTimeSlots();
-                        updateSummaryPanel();
-                    });
+                if (booked) {
+                    return `
+                        <button type="button" disabled
+                            class="py-2.5 px-2 rounded-xl text-xs font-semibold bg-red-50 border border-red-200 text-red-400 line-through cursor-not-allowed">
+                            ${slot}
+                        </button>
+                    `;
                 }
 
-                container.appendChild(btn);
-            });
+                return `
+                    <button type="button" onclick="selectTimeSlot('${slot}')"
+                        class="py-2.5 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            isSelected
+                                ? 'bg-charcoal-900 text-gold-400 border-gold-500 shadow-sm'
+                                : 'bg-cream-50 hover:bg-gold-500/15 text-charcoal-900 border-cream-200 hover:border-gold-500'
+                        }">
+                        ${slot}
+                    </button>
+                `;
+            }).join('');
+
+            updateSummaryPanel();
         }
+
+        window.selectTimeSlot = function (slot) {
+            const dateISO = formatDateISO(state.selectedDate);
+            if (isSlotBooked(state.selectedService.id, dateISO, slot)) return;
+            state.selectedTime = slot;
+            renderTimeSlots();
+            updateSummaryPanel();
+        };
 
         function updateSummaryPanel() {
-            const sService = document.getElementById('summaryService');
-            const sDate = document.getElementById('summaryDate');
-            const sTime = document.getElementById('summaryTime');
+            const srvEl = document.getElementById('summaryService');
+            const dateEl = document.getElementById('summaryDate');
+            const timeEl = document.getElementById('summaryTime');
 
-            if (sService) sService.textContent = state.selectedService.name;
-            if (sDate) sDate.textContent = formatDateReadable(state.selectedDate);
-            if (sTime) sTime.textContent = state.selectedTime || 'Sin horarios libres este día';
-        }
-
-        function updateBookingsBadge() {
-            const badge = document.getElementById('bookingsCountBadge');
-            const pendingCount = state.bookings.filter(b => b.status !== 'attended').length;
-            if (badge) badge.textContent = pendingCount;
+            if (srvEl) srvEl.textContent = state.selectedService.name;
+            if (dateEl) dateEl.textContent = formatDateReadable(state.selectedDate);
+            if (timeEl) timeEl.textContent = state.selectedTime || 'Sin cupo disponible';
         }
 
         // =========================================================================
-        // 5. CONFIRMACIÓN DE RESERVA CON TRANSACCIÓN ATÓMICA (CERO COLISIONES)
+        // 5. ENVÍO DEL FORMULARIO DE RESERVA Y MODAL DE CONFIRMACIÓN
         // =========================================================================
         function showFormError(msg) {
             const box = document.getElementById('formErrorBox');
-            const text = document.getElementById('formErrorText');
-            if (box && text) {
-                text.textContent = msg;
+            const txt = document.getElementById('formErrorText');
+            if (box && txt) {
+                txt.textContent = msg;
                 box.classList.remove('hidden');
             }
         }
@@ -957,118 +944,127 @@
             e.preventDefault();
             hideFormError();
 
-            const nameVal = document.getElementById('clientName').value.trim();
-            const phoneVal = document.getElementById('clientPhone').value.trim();
-            const notesVal = document.getElementById('clientNotes').value.trim();
+            const clientName = document.getElementById('clientName').value.trim();
+            const clientPhone = document.getElementById('clientPhone').value.trim();
+            const clientNotes = document.getElementById('clientNotes').value.trim();
             const dateISO = formatDateISO(state.selectedDate);
-            const dateReadable = formatDateReadable(state.selectedDate);
 
-            if (!isDateSelectable(state.selectedDate)) {
-                showFormError('Selecciona una fecha válida de Martes a Domingo a partir del 5 de Diciembre 2026.');
-                return;
-            }
-            if (!state.selectedTime) {
-                showFormError('No hay horarios disponibles para este servicio en la fecha elegida.');
-                return;
-            }
-            if (nameVal.length < 3) {
+            if (!clientName || clientName.length < 3) {
                 showFormError('Por favor ingresa tu nombre completo.');
                 return;
             }
-            if (normalizePhone(phoneVal).length < 7) {
+            if (normalizePhone(clientPhone).length < 7) {
                 showFormError('Por favor ingresa un número de teléfono o WhatsApp válido.');
                 return;
             }
-
+            if (!state.selectedTime) {
+                showFormError('No hay horarios disponibles en esta fecha para este servicio. Selecciona otro día.');
+                return;
+            }
             if (isSlotBooked(state.selectedService.id, dateISO, state.selectedTime)) {
-                showFormError('Este horario acaba de ser reservado para este servicio. Por favor elige otro horario.');
+                showFormError('Este horario acaba de ser reservado. Por favor elige otro horario disponible.');
                 renderTimeSlots();
                 return;
             }
 
             const submitBtn = document.getElementById('submitBookingBtn');
-            const submitBtnText = document.getElementById('submitBookingBtnText');
+            const submitText = document.getElementById('submitBookingBtnText');
             submitBtn.disabled = true;
-            submitBtnText.textContent = 'Verificando disponibilidad...';
+            submitText.textContent = 'Confirmando espacio...';
 
-            const bookingCode = generateBookingCode();
-            const slotDocId = buildSlotDocId(state.selectedService.id, dateISO, state.selectedTime);
+            const code = generateBookingCode();
+            const readableDate = formatDateReadable(state.selectedDate);
+            const docId = buildSlotDocId(state.selectedService.id, dateISO, state.selectedTime);
 
-            const bookingData = {
-                code: bookingCode,
+            const bookingPayload = {
+                code,
                 serviceId: state.selectedService.id,
                 serviceName: state.selectedService.name,
                 date: dateISO,
-                dateReadable: dateReadable,
+                dateReadable: readableDate,
                 time: state.selectedTime,
-                clientName: nameVal,
-                clientPhone: phoneVal,
-                notes: notesVal,
+                clientName,
+                clientPhone,
+                notes: clientNotes,
                 status: 'pending',
                 createdAt: new Date().toISOString()
             };
 
             try {
                 if (isCloudReady && db && bookingsCollectionRef) {
-                    const slotDocRef = doc(bookingsCollectionRef, slotDocId);
+                    const slotDocRef = doc(bookingsCollectionRef, docId);
                     await runTransaction(db, async (transaction) => {
-                        const existingSnap = await transaction.get(slotDocRef);
-                        if (existingSnap.exists() && existingSnap.data().status !== 'attended') {
-                            throw new Error('SLOT_ALREADY_TAKEN');
+                        const existing = await transaction.get(slotDocRef);
+                        if (existing.exists() && existing.data().status !== 'attended') {
+                            throw new Error('SLOT_TAKEN');
                         }
-                        transaction.set(slotDocRef, bookingData);
+                        transaction.set(slotDocRef, bookingPayload);
                     });
                 } else {
-                    if (isSlotBooked(state.selectedService.id, dateISO, state.selectedTime)) {
-                        throw new Error('SLOT_ALREADY_TAKEN');
-                    }
-                    state.bookings.push({ docId: slotDocId, ...bookingData });
+                    state.bookings.push({ docId, ...bookingPayload });
                     saveLocalFallbackBookings();
                     updateBookingsBadge();
                     renderTimeSlots();
                 }
 
-                // Preparar modal de confirmación y enlace WhatsApp directo
-                document.getElementById('confirmCode').textContent = `#${bookingCode}`;
-                document.getElementById('confirmService').textContent = bookingData.serviceName;
-                document.getElementById('confirmDateTime').textContent = `${dateReadable} • ${bookingData.time}`;
-                document.getElementById('confirmClient').textContent = `${nameVal} (${phoneVal})`;
+                // Preparar modal de confirmación y enlace de WhatsApp al salón
+                document.getElementById('confirmCode').textContent = `#${code}`;
+                document.getElementById('confirmService').textContent = state.selectedService.name;
+                document.getElementById('confirmDateTime').textContent = `${readableDate} • ${state.selectedTime}`;
+                document.getElementById('confirmClient').textContent = `${clientName} (${clientPhone})`;
 
                 const receiptText = [
-                    `✨ *NUEVA CITA — VALERIA BEAUTY LOUNGE* ✨`,
-                    `🔖 *Código:* #${bookingCode}`,
-                    `💇‍♀️ *Servicio:* ${bookingData.serviceName}`,
-                    `📅 *Fecha:* ${dateReadable}`,
-                    `⏰ *Hora:* ${bookingData.time}`,
-                    `👤 *Clienta:* ${nameVal}`,
-                    `📱 *Teléfono:* ${phoneVal}`,
-                    notesVal ? `📝 *Notas:* ${notesVal}` : ''
+                    `✨ *COMPROBANTE DE CITA — VALERIA BEAUTY LOUNGE* ✨`,
+                    `• *Código:* #${code}`,
+                    `• *Clienta:* ${clientName}`,
+                    `• *Teléfono:* ${clientPhone}`,
+                    `• *Servicio:* ${state.selectedService.name}`,
+                    `• *Fecha:* ${readableDate}`,
+                    `• *Hora:* ${state.selectedTime}`,
+                    clientNotes ? `• *Notas:* ${clientNotes}` : ''
                 ].filter(Boolean).join('\n');
 
                 state.lastConfirmedReceiptText = receiptText;
 
-                const waBtn = document.getElementById('confirmWhatsappBtn');
-                if (waBtn) {
-                    waBtn.href = `https://wa.me/50586218506?text=${encodeURIComponent(receiptText)}`;
-                }
+                const salonDigits = normalizePhone(state.salonPhone);
+                const waConfirmUrl = `https://wa.me/${salonDigits}?text=${encodeURIComponent(receiptText)}`;
+                document.getElementById('confirmWhatsappBtn').href = waConfirmUrl;
 
                 document.getElementById('bookingForm').reset();
                 const modal = document.getElementById('confirmationModal');
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
             } catch (err) {
-                if (err && err.message === 'SLOT_ALREADY_TAKEN') {
-                    showFormError('¡Lo sentimos! Alguien más acaba de apartar exactamente este servicio y hora hace un segundo. Selecciona otro horario disponible.');
+                if (err.message === 'SLOT_TAKEN') {
+                    showFormError('Este horario acaba de ser apartado por otra clienta. Por favor selecciona otro bloque.');
                     renderTimeSlots();
                 } else {
-                    console.error('Error al confirmar reserva:', err);
-                    showFormError('No se pudo completar la reserva en este momento. Intenta de nuevo.');
+                    console.error('Error al guardar la cita:', err);
+                    showFormError('Ocurrió un problema al guardar tu cita. Intenta nuevamente.');
                 }
             } finally {
                 submitBtn.disabled = false;
-                submitBtnText.textContent = 'Confirmar Reserva';
+                submitText.textContent = 'Confirmar Reserva';
             }
         });
+
+        window.copyReceiptToClipboard = function () {
+            const btnText = document.getElementById('copyBtnText');
+            const ta = document.createElement('textarea');
+            ta.value = state.lastConfirmedReceiptText;
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                if (btnText) {
+                    btnText.textContent = '¡Detalles copiados!';
+                    setTimeout(() => { btnText.textContent = 'Copiar detalles de la cita'; }, 2200);
+                }
+            } catch (e) {
+                console.warn('No se pudo copiar:', e);
+            }
+            document.body.removeChild(ta);
+        };
 
         window.closeConfirmationModal = function () {
             const modal = document.getElementById('confirmationModal');
@@ -1076,24 +1072,8 @@
             modal.classList.remove('flex');
         };
 
-        window.copyReceiptToClipboard = function () {
-            if (!state.lastConfirmedReceiptText) return;
-            const tempArea = document.createElement('textarea');
-            tempArea.value = state.lastConfirmedReceiptText;
-            document.body.appendChild(tempArea);
-            tempArea.select();
-            document.execCommand('copy');
-            document.body.removeChild(tempArea);
-
-            const copyText = document.getElementById('copyBtnText');
-            if (copyText) {
-                copyText.textContent = '¡Detalles copiados!';
-                setTimeout(() => { copyText.textContent = 'Copiar detalles de la cita'; }, 2200);
-            }
-        };
-
         // =========================================================================
-        // 6. PANEL ADMIN (PIN 1311), HISTORIAL DE ATENDIDAS Y GESTIÓN DE CLIENTA
+        // 6. PANEL ADMIN (FIREBASE AUTH), HISTORIAL DE ATENDIDAS Y GESTIÓN CLIENTA
         // =========================================================================
         window.openBookingsModal = function () {
             const modal = document.getElementById('bookingsModal');
@@ -1106,9 +1086,9 @@
             window.openBookingsModal();
             if (!state.isAdminUnlocked) {
                 const box = document.getElementById('adminPinBox');
-                const input = document.getElementById('adminPinInput');
+                const emailInput = document.getElementById('adminEmailInput');
                 if (box) box.classList.remove('hidden');
-                if (input) setTimeout(() => input.focus(), 80);
+                if (emailInput) setTimeout(() => emailInput.focus(), 80);
             }
         };
 
@@ -1118,10 +1098,18 @@
             modal.classList.remove('flex');
         };
 
-        window.toggleAdminPinBox = function () {
+        window.toggleAdminPinBox = async function () {
             if (state.isAdminUnlocked) {
                 state.isAdminUnlocked = false;
                 state.adminTab = 'pending';
+                try {
+                    if (auth) {
+                        await signOut(auth);
+                        await signInAnonymously(auth);
+                    }
+                } catch (e) {
+                    console.warn('Error al cerrar sesión admin:', e);
+                }
                 document.getElementById('adminUnlockedBadge').classList.add('hidden');
                 document.getElementById('adminTabsBar').classList.add('hidden');
                 document.getElementById('clientSelfServiceBox').classList.remove('hidden');
@@ -1133,14 +1121,31 @@
             const box = document.getElementById('adminPinBox');
             box.classList.toggle('hidden');
             if (!box.classList.contains('hidden')) {
-                document.getElementById('adminPinInput').focus();
+                document.getElementById('adminEmailInput').focus();
             }
         };
 
-        window.verifyAdminPin = function () {
-            const pinVal = document.getElementById('adminPinInput').value.trim();
+        window.verifyAdminPin = async function () {
+            const emailVal = document.getElementById('adminEmailInput').value.trim();
+            const passVal = document.getElementById('adminPinInput').value;
             const errEl = document.getElementById('adminPinError');
-            if (pinVal === ADMIN_PIN_CODE) {
+            const loginBtn = document.getElementById('adminLoginSubmitBtn');
+
+            if (!emailVal || !passVal) {
+                errEl.textContent = 'Ingresa tu correo y contraseña de administradora.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            if (loginBtn) {
+                loginBtn.disabled = true;
+                loginBtn.textContent = 'Validando...';
+            }
+
+            try {
+                if (!auth) throw new Error('AUTH_NOT_READY');
+                await signInWithEmailAndPassword(auth, emailVal, passVal);
+
                 errEl.classList.add('hidden');
                 document.getElementById('adminPinInput').value = '';
                 document.getElementById('adminPinBox').classList.add('hidden');
@@ -1153,8 +1158,14 @@
                 document.getElementById('adminLockIcon').className = 'ph-fill ph-lock-open';
                 document.getElementById('adminBtnLabel').textContent = 'Salir Admin';
                 renderBookingsList();
-            } else {
+            } catch (err) {
+                errEl.textContent = 'Correo o contraseña incorrectos. Verifica tus datos.';
                 errEl.classList.remove('hidden');
+            } finally {
+                if (loginBtn) {
+                    loginBtn.disabled = false;
+                    loginBtn.textContent = 'Entrar';
+                }
             }
         };
 
