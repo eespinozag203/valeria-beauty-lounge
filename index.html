@@ -435,56 +435,47 @@
         const CLOSING_HOUR = 19; // 7:00 PM (19:00) hora de cierre del salón
         const LAST_SLOT_HOUR = 18; // 6:00 PM (18:00) último bloque reservable
 
-        const SERVICES = [
-            {
-                id: 'corte',
-                name: 'Corte & Estilizado',
-                duration: '60 min',
-                icon: 'ph-scissors',
-                desc: 'Lavado nutritivo, corte personalizado y secado profesional.'
-            },
-            {
-                id: 'manicure',
-                name: 'Manicure Spa & Gel',
-                duration: '60 min',
-                icon: 'ph-hand-soap',
-                desc: 'Exfoliación, hidratación de manos y esmaltado semipermanente.'
-            },
-            {
-                id: 'pedicure',
-                name: 'Pedicure Spa & Gel',
-                duration: '60 min',
-                icon: 'ph-sparkle',
-                desc: 'Hidratación profunda, cuidado de pies y esmaltado semipermanente.'
-            },
-            {
-                id: 'color',
-                name: 'Coloración & Balayage',
-                duration: '150 min',
-                icon: 'ph-paint-brush-broad',
-                desc: 'Técnicas modernas de iluminación con protección capilar.'
-            },
-            {
-                id: 'keratina',
-                name: 'Alisado & Hidratación Keratina',
-                duration: '120 min',
-                icon: 'ph-drop',
-                desc: 'Control de frizz, brillo espejo y suavidad extrema.'
-            },
-            {
-                id: 'vip',
-                name: 'Servicios VIP Exclusivos',
-                duration: '90 min',
-                icon: 'ph-crown',
-                desc: 'Atención privada integral personalizada con especialista VIP.'
+        // Obtiene la fecha y hora actual real en zona horaria de Nicaragua (America/Managua)
+        function getSalonNow() {
+            try {
+                const parts = new Intl.DateTimeFormat('en-US', {
+                    timeZone: 'America/Managua',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: false
+                }).formatToParts(new Date());
+                const map = {};
+                parts.forEach(p => { map[p.type] = p.value; });
+                return new Date(
+                    Number(map.year),
+                    Number(map.month) - 1,
+                    Number(map.day),
+                    Number(map.hour) % 24,
+                    Number(map.minute),
+                    Number(map.second)
+                );
+            } catch (e) {
+                return new Date();
             }
+        }
+
+        const SERVICES = [
+            { id: 'corte-estilizado', name: 'Corte & Estilizado', duration: '60 min', icon: 'ph-scissors', desc: 'Lavado nutritivo, corte personalizado y secado profesional.' },
+            { id: 'manicure-spa', name: 'Manicure Spa & Gel', duration: '60 min', icon: 'ph-hand-soap', desc: 'Exfoliación, hidratación de manos y esmaltado semipermanente.' },
+            { id: 'pedicure-spa', name: 'Pedicure Spa & Gel', duration: '60 min', icon: 'ph-sparkle', desc: 'Hidratación profunda, cuidado de pies y esmaltado semipermanente.' },
+            { id: 'color-balayage', name: 'Coloración & Balayage', duration: '150 min', icon: 'ph-paint-brush', desc: 'Técnicas modernas de iluminación con protección capilar.' },
+            { id: 'tratamiento-capilar', name: 'Botox & Keratina', duration: '120 min', icon: 'ph-drop', desc: 'Restauración intensiva, brillo espejo y control de frizz.' },
+            { id: 'cejas-pestanas', name: 'Diseño Cejas & Pestañas', duration: '60 min', icon: 'ph-eye', desc: 'Perfilado, laminado de cejas y lifting de pestañas.' }
         ];
 
         const TIME_SLOTS = [
-            '09:00 AM', '10:00 AM', '11:00 AM',
-            '12:00 PM', '01:00 PM', '02:00 PM',
-            '03:00 PM', '04:00 PM', '05:00 PM',
-            '06:00 PM'
+            '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
+            '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM',
+            '05:00 PM', '06:00 PM'
         ];
 
         const MONTH_NAMES = [
@@ -496,98 +487,39 @@
             'Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'
         ];
 
-        function parseSlotHour24(timeStr) {
-            const match = String(timeStr || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-            if (!match) return 0;
-            let hour = parseInt(match[1], 10);
-            const period = match[3].toUpperCase();
-            if (period === 'PM' && hour !== 12) hour += 12;
-            if (period === 'AM' && hour === 12) hour = 0;
-            return hour;
-        }
-
-        function isSlotExpiredForToday(dateISO, timeStr) {
-            const now = new Date();
-            const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-            if (dateISO !== todayISO) return false;
-            const slotHour = parseSlotHour24(timeStr);
-            return now.getHours() >= slotHour;
-        }
-
-        function getInitialAvailableDate() {
-            const now = new Date();
-            const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-            let candidate = todayMidnight > OPENING_DATE ? new Date(todayMidnight) : new Date(OPENING_DATE);
-
-            // Si hoy es igual a candidate y ya pasó la hora de cierre o último turno (18:00 / 19:00), avanzar a mañana
-            if (
-                candidate.getFullYear() === now.getFullYear() &&
-                candidate.getMonth() === now.getMonth() &&
-                candidate.getDate() === now.getDate() &&
-                (now.getHours() >= LAST_SLOT_HOUR || now.getHours() >= CLOSING_HOUR)
-            ) {
-                candidate.setDate(candidate.getDate() + 1);
-            }
-
-            // Si cae Lunes (día cerrado), avanzar al Martes
-            while (candidate.getDay() === 1) {
-                candidate.setDate(candidate.getDate() + 1);
-            }
-            return candidate;
-        }
-
-        const INITIAL_AVAILABLE_DATE = getInitialAvailableDate();
-
-        // Estado global en memoria
-        let state = {
-            selectedService: SERVICES[0],
-            viewYear: INITIAL_AVAILABLE_DATE.getFullYear(),
-            viewMonth: INITIAL_AVAILABLE_DATE.getMonth(),
-            selectedDate: INITIAL_AVAILABLE_DATE,
-            selectedTime: '10:00 AM',
-            salonPhone: '+505 8621 8506',
-            bookings: [],
-            lastConfirmedReceiptText: '',
-            unlockedBookingDocId: null,
-            isAdminUnlocked: false,
-            adminTab: 'pending' // 'pending' | 'attended'
-        };
-
         // =========================================================================
-        // 2. CONEXIÓN Y SINCRONIZACIÓN EN TIEMPO REAL CON FIREBASE FIRESTORE
+        // 2. CONFIGURACIÓN DE SINCRONIZACIÓN EN LA NUBE (FIREBASE)
         // =========================================================================
         const EXTERNAL_FIREBASE_CONFIG = {
             apiKey: "AIzaSyAvKA0uUUCodh43NUhLSG1cW2D147i_u5I",
             authDomain: "valeria-beauty-lounge.firebaseapp.com",
             projectId: "valeria-beauty-lounge",
             storageBucket: "valeria-beauty-lounge.firebasestorage.app",
-            messagingSenderId: "469170875049",
-            appId: "1:469170875049:web:8836776c80200b31c1fd81"
+            messagingSenderId: "84245089223",
+            appId: "1:84245089223:web:3442009128b0014330992f"
         };
 
         let db = null;
         let auth = null;
-        let isCloudReady = false;
         let bookingsCollectionRef = null;
         let legacyReservasRef = null;
         let modernBookingsCache = [];
         let legacyBookingsCache = [];
+        let isCloudReady = false;
 
         function getActiveFirebaseConfig() {
             if (typeof __firebase_config !== 'undefined' && __firebase_config) {
                 try {
-                    return JSON.parse(__firebase_config);
+                    const parsed = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+                    if (parsed && parsed.apiKey) return parsed;
                 } catch (e) {
-                    console.warn('No se pudo parsear __firebase_config, usando configuración externa.');
+                    console.warn('Configuración inyectada inválida, usando externa.');
                 }
             }
             return EXTERNAL_FIREBASE_CONFIG;
         }
 
         function getAppIdentifier() {
-            if (typeof __firebase_config !== 'undefined' && __firebase_config && typeof __app_id !== 'undefined' && __app_id) {
-                return __app_id.replace(/[^a-zA-Z0-9_-]/g, '_');
-            }
             return 'valeria-beauty-lounge';
         }
 
@@ -597,12 +529,12 @@
             if (status === 'connected') {
                 badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
                 badge.innerHTML = '<i class="ph-fill ph-cloud-check"></i> Sincronizado en vivo';
-            } else if (status === 'local') {
-                badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
-                badge.innerHTML = '<i class="ph-fill ph-device-mobile"></i> Modo local';
+            } else if (status === 'connecting') {
+                badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700';
+                badge.innerHTML = '<i class="ph-bold ph-spinner animate-spin"></i> Conectando agenda...';
             } else {
                 badge.className = 'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-cream-200 text-charcoal-800';
-                badge.innerHTML = '<i class="ph-bold ph-spinner animate-spin"></i> Conectando...';
+                badge.innerHTML = '<i class="ph-fill ph-device-mobile"></i> Agenda local';
             }
         }
 
@@ -737,12 +669,104 @@
             return `${dayName}, ${dayNum} de ${monthName} ${yearNum}`;
         }
 
+        function parseSlotHour24(timeStr) {
+            const match = String(timeStr || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+            if (!match) return 0;
+            let hour = parseInt(match[1], 10);
+            const period = match[3].toUpperCase();
+            if (period === 'PM' && hour !== 12) hour += 12;
+            if (period === 'AM' && hour === 12) hour = 0;
+            return hour;
+        }
+
+        function isSlotExpiredForToday(dateISO, timeStr) {
+            const now = getSalonNow();
+            const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            if (dateISO !== todayISO) return false;
+            const slotHour = parseSlotHour24(timeStr);
+            return now.getHours() >= slotHour;
+        }
+
+        function getInitialAvailableDate() {
+            const now = getSalonNow();
+            const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+            let candidate = todayMidnight > OPENING_DATE ? new Date(todayMidnight) : new Date(OPENING_DATE);
+
+            // Si hoy es igual a candidate y ya pasó la hora de cierre o último turno (18:00 / 19:00), avanzar a mañana
+            if (
+                candidate.getFullYear() === now.getFullYear() &&
+                candidate.getMonth() === now.getMonth() &&
+                candidate.getDate() === now.getDate() &&
+                (now.getHours() >= LAST_SLOT_HOUR || now.getHours() >= CLOSING_HOUR)
+            ) {
+                candidate.setDate(candidate.getDate() + 1);
+            }
+
+            // Si cae Lunes (día cerrado), avanzar al Martes
+            while (candidate.getDay() === 1) {
+                candidate.setDate(candidate.getDate() + 1);
+            }
+            return candidate;
+        }
+
+        const INITIAL_AVAILABLE_DATE = getInitialAvailableDate();
+
+        // Estado global en memoria
+        let state = {
+            selectedService: SERVICES[0],
+            viewYear: INITIAL_AVAILABLE_DATE.getFullYear(),
+            viewMonth: INITIAL_AVAILABLE_DATE.getMonth(),
+            selectedDate: INITIAL_AVAILABLE_DATE,
+            selectedTime: '10:00 AM',
+            salonPhone: '+505 8621 8506',
+            bookings: [],
+            lastConfirmedReceiptText: '',
+            unlockedBookingDocId: null,
+            isAdminUnlocked: false,
+            adminTab: 'pending' // 'pending' | 'attended'
+        };
+
+        function normalizePhone(phoneStr) {
+            return String(phoneStr || '').replace(/\D/g, '');
+        }
+
+        function generateBookingCode() {
+            const num = Math.floor(1000 + Math.random() * 9000);
+            return `LUM-${num}`;
+        }
+
+        function updateBookingsBadge() {
+            const badge = document.getElementById('bookingsCountBadge');
+            if (!badge) return;
+            const activeCount = state.bookings.filter(b => b.status !== 'attended').length;
+            badge.textContent = activeCount;
+        }
+
+        window.copyBookingPageLink = function () {
+            const officialUrl = 'https://eespinozag203.github.io/valeria-beauty-lounge/';
+            const label = document.getElementById('shareLinkBtnText');
+            const ta = document.createElement('textarea');
+            ta.value = officialUrl;
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                if (label) {
+                    label.textContent = '¡Link copiado!';
+                    setTimeout(() => { label.textContent = 'Compartir Link'; }, 2200);
+                }
+            } catch (e) {
+                console.warn('No se pudo copiar el link:', e);
+            }
+            document.body.removeChild(ta);
+        };
+
         function isDateSelectable(dateObj) {
             const cleanDate = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
             if (cleanDate < OPENING_DATE) return false;
             if (cleanDate.getDay() === 1) return false; // Lunes cerrado
 
-            const now = new Date();
+            const now = getSalonNow();
             const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
 
             // Deshabilitar días ya transcurridos
@@ -774,44 +798,8 @@
             );
         }
 
-        function normalizePhone(phoneStr) {
-            return String(phoneStr || '').replace(/\D/g, '');
-        }
-
-        function generateBookingCode() {
-            const randomNum = Math.floor(1000 + Math.random() * 9000);
-            return `LUM-${randomNum}`;
-        }
-
-        function updateBookingsBadge() {
-            const badge = document.getElementById('bookingsCountBadge');
-            if (badge) {
-                const pendingCount = state.bookings.filter(b => b.status !== 'attended').length;
-                badge.textContent = pendingCount;
-            }
-        }
-
-        window.copyBookingPageLink = function () {
-            const url = 'https://eespinozag203.github.io/valeria-beauty-lounge/';
-            const btnText = document.getElementById('shareLinkBtnText');
-            const ta = document.createElement('textarea');
-            ta.value = url;
-            document.body.appendChild(ta);
-            ta.select();
-            try {
-                document.execCommand('copy');
-                if (btnText) {
-                    btnText.textContent = '¡Enlace copiado!';
-                    setTimeout(() => { btnText.textContent = 'Compartir Link'; }, 2200);
-                }
-            } catch (e) {
-                console.warn('No se pudo copiar el enlace:', e);
-            }
-            document.body.removeChild(ta);
-        };
-
         // =========================================================================
-        // 4. RENDERIZADO DE SERVICIOS, CALENDARIO, HORARIOS Y RESUMEN
+        // 4. RENDERIZADO DE SERVICIOS, CALENDARIO Y HORARIOS
         // =========================================================================
         function renderServices() {
             const container = document.getElementById('servicesContainer');
@@ -820,26 +808,24 @@
             container.innerHTML = SERVICES.map(srv => {
                 const isSelected = state.selectedService.id === srv.id;
                 return `
-                    <button type="button" onclick="selectService('${srv.id}')"
-                        class="text-left p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                    <div onclick="selectService('${srv.id}')"
+                        class="p-4 rounded-2xl border transition-all cursor-pointer select-none ${
                             isSelected
                                 ? 'bg-charcoal-900 text-white border-gold-500 shadow-lg shadow-charcoal-900/15 ring-2 ring-gold-500/30'
-                                : 'bg-charcoal-900/95 hover:bg-charcoal-800 text-white border-charcoal-800'
+                                : 'bg-charcoal-900/95 hover:bg-charcoal-900 text-white border-charcoal-800 hover:border-gold-500/50'
                         }">
-                        <div class="flex items-center justify-between gap-2">
-                            <div class="w-9 h-9 rounded-xl bg-gold-500 text-charcoal-900 flex items-center justify-center text-lg shrink-0">
-                                <i class="ph-fill ${srv.icon}"></i>
+                        <div class="flex items-center justify-between mb-2.5">
+                            <div class="w-9 h-9 rounded-xl ${isSelected ? 'bg-gold-500 text-charcoal-900' : 'bg-white/10 text-gold-400'} flex items-center justify-center text-lg">
+                                <i class="ph-bold ${srv.icon}"></i>
                             </div>
                             <div class="flex items-center gap-1.5">
-                                ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40">Seleccionado</span>' : ''}
+                                ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40">Seleccionado</span>' : ''}
                                 <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-cream-200">${srv.duration}</span>
                             </div>
                         </div>
-                        <div>
-                            <h3 class="font-bold text-sm sm:text-base text-white">${srv.name}</h3>
-                            <p class="text-xs text-cream-200/70 mt-1 leading-relaxed">${srv.desc}</p>
-                        </div>
-                    </button>
+                        <h3 class="font-bold text-sm sm:text-base text-white mb-1">${srv.name}</h3>
+                        <p class="text-xs text-cream-200/70 leading-relaxed">${srv.desc}</p>
+                    </div>
                 `;
             }).join('');
         }
